@@ -1,0 +1,36 @@
+name: Release DuplicatePhotoFinder
+
+on:
+  push:
+    tags:
+      - 'v?[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.created
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test and build the tagged app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          plutil -insert CFBundleShortVersionString -string "$version" Info.plist
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" Info.plist
+          make test
+          make
+          codesign --verify --strict build/DuplicatePhotoFinder.app
+          ditto -c -k --norsrc --keepParent build/DuplicatePhotoFinder.app "DuplicatePhotoFinder-$version-macOS-arm64.zip"
+
+      - name: Publish the app to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "DuplicatePhotoFinder-$version-macOS-arm64.zip" \
+            --verify-tag --title "DuplicatePhotoFinder $version"
