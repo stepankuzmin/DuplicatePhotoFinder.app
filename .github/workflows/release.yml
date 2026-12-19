@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Test and build the tagged app
@@ -32,5 +33,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+
+          range=HEAD
+          while read -r tag; do
+            if git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null; then
+              range="refs/tags/$tag..HEAD"
+              break
+            fi
+          done <<< "$releases"
+
+          changes=$(git log --reverse --format="- %s ([%h]($repo/commit/%H))" "$range")
+          {
+            echo "## What's changed"
+            echo
+            printf '%s\n' "${changes:-No new commits since the previous release.}"
+            if [[ "$range" != HEAD ]]; then
+              echo
+              echo "[Compare $tag and $GITHUB_REF_NAME]($repo/compare/$tag...$GITHUB_REF_NAME)"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+
           gh release create "$GITHUB_REF_NAME" "DuplicatePhotoFinder-$version-macOS-arm64.zip" \
-            --verify-tag --title "DuplicatePhotoFinder $version"
+            --verify-tag --title "DuplicatePhotoFinder $version" --notes-file "$RUNNER_TEMP/notes.md"
